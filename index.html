@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#140b2e" />
+  <meta name="description" content="Skyline Rush 3D — arcade 3D car racing in the browser: endless mode, race vs AI, online PvP rooms and local Wi-Fi LAN races. Royalty-free procedural models." />
+  <title>Skyline Rush 3D</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8F%8E%EF%B8%8F%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./css/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+  </script>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="speed-fx"></div>
+
+  <div id="hud" class="hidden" aria-live="polite">
+    <div class="hud-left">
+      <div class="pill" id="position-pill"><span class="label">Pos</span><strong id="position">–</strong></div>
+      <div class="pill"><span class="label">Score</span><strong id="score">0</strong></div>
+      <div class="pill"><span class="label">Coins</span><strong id="coins">0</strong></div>
+      <div class="pill"><span class="label">Best</span><strong id="best">0</strong></div>
+    </div>
+    <div id="race-progress" class="hidden"><div id="race-progress-bar"></div><span id="race-progress-text"></span></div>
+    <div class="hud-right">
+      <div id="speedo"><strong id="speed">0</strong><span>km/h</span></div>
+      <div class="bar-wrap" title="Nitro"><div id="nitro-bar"></div></div>
+      <div class="bar-wrap health" title="Health"><div id="health-bar"></div></div>
+    </div>
+    <div id="toast"></div>
+    <div id="countdown" class="hidden">3</div>
+    <button id="pause-btn" class="icon-btn" aria-label="Pause">⏸</button>
+    <button id="mute-btn" class="icon-btn" aria-label="Toggle sound">🔊</button>
+  </div>
+
+  <div id="touch" class="hidden">
+    <div class="touch-side">
+      <button data-key="left" aria-label="Steer left">◀</button>
+      <button data-key="right" aria-label="Steer right">▶</button>
+    </div>
+    <div class="touch-side">
+      <button data-key="brake" aria-label="Brake">▼</button>
+      <button data-key="nitro" class="nitro-btn" aria-label="Nitro">N₂O</button>
+      <button data-key="gas" aria-label="Accelerate">▲</button>
+    </div>
+  </div>
+
+  <section id="menu" class="overlay">
+    <div class="panel wide">
+      <p class="eyebrow">Arcade racing · PvP rooms · LAN</p>
+      <h1>Skyline <span>Rush</span> 3D</h1>
+      <p class="sub">Asphalt-style arcade racing in your browser: endless highway, 8-racer battles vs AI, online PvP rooms with a code, and local Wi-Fi LAN races.</p>
+
+      <h2>Pick your car</h2>
+      <div id="car-picker" role="radiogroup" aria-label="Choose a car"></div>
+
+      <div class="garage">
+        <div class="garage-head"><strong>Garage</strong><span>🪙 <b id="wallet">0</b></span></div>
+        <div id="paint-picker" aria-label="Paint colour"></div>
+        <div id="upgrades"></div>
+      </div>
+
+      <h2>Game mode</h2>
+      <div class="mode-grid">
+        <button id="mode-endless" class="mode-btn">♾️<strong>Endless</strong><small>Traffic, coins, near-misses</small></button>
+        <button id="mode-race" class="mode-btn">🏁<strong>Race vs AI</strong><small>8 racers · 3 km sprint</small></button>
+      </div>
+
+      <div class="multiplayer">
+        <h2>Player vs Player</h2>
+        <div class="row">
+          <input id="player-name" maxlength="14" placeholder="Your racer name" autocomplete="off" />
+        </div>
+        <div class="mode-grid">
+          <button id="create-room" class="mode-btn">🌐<strong>Create online room</strong><small>Get a code, invite friends</small></button>
+          <div class="join-box">
+            <input id="room-code" maxlength="6" placeholder="ROOM CODE" autocomplete="off" />
+            <button id="join-room" class="mode-btn slim">Join room</button>
+          </div>
+        </div>
+        <details>
+          <summary>Local Wi-Fi (LAN) race — same network, no internet needed</summary>
+          <p class="tiny left">One player runs the LAN server from this repo (<code>cd server &amp;&amp; npm install &amp;&amp; npm start</code>), then everyone on the same Wi-Fi enters that computer's address, e.g. <code>ws://192.168.1.10:8080</code>. Full steps in DEPLOYMENT.md.</p>
+          <div class="row">
+            <input id="lan-address" placeholder="ws://192.168.1.10:8080" autocomplete="off" />
+          </div>
+          <div class="mode-grid">
+            <button id="create-lan" class="mode-btn slim">Create LAN room</button>
+            <button id="join-lan" class="mode-btn slim">Join LAN room (uses code above)</button>
+          </div>
+        </details>
+        <p id="net-status" class="tiny"></p>
+      </div>
+
+      <div class="row">
+        <label>Quality
+          <select id="quality">
+            <option value="auto" selected>Auto (recommended)</option>
+            <option value="high">High</option>
+            <option value="low">Low / battery saver</option>
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" id="sound-on" checked /> Sound</label>
+      </div>
+      <p class="controls">
+        <kbd>W</kbd>/<kbd>↑</kbd> gas · <kbd>S</kbd>/<kbd>↓</kbd> brake ·
+        <kbd>A</kbd><kbd>D</kbd>/<kbd>←</kbd><kbd>→</kbd> steer ·
+        <kbd>Shift</kbd> nitro · <kbd>P</kbd> pause · Touch buttons on mobile
+      </p>
+      <p class="tiny">Every car and prop is generated in code — 100% royalty-free, no model downloads.</p>
+    </div>
+  </section>
+
+  <section id="lobby" class="overlay hidden">
+    <div class="panel small">
+      <p class="eyebrow" id="lobby-kind">Online room</p>
+      <h1 id="lobby-code">------</h1>
+      <p class="sub">Share this code. Friends pick <b>Join room</b> and enter it. Race starts when the host taps start — 3 km, first to the line wins.</p>
+      <ul id="lobby-players"></ul>
+      <button id="lobby-start" class="primary hidden">🏁 Start race</button>
+      <p id="lobby-wait" class="sub hidden">Waiting for the host to start…</p>
+      <button id="lobby-leave" class="ghost">Leave room</button>
+    </div>
+  </section>
+
+  <section id="pause" class="overlay hidden">
+    <div class="panel small">
+      <h1>Paused</h1>
+      <button id="resume-btn" class="primary">Resume</button>
+      <button id="restart-btn" class="ghost">Restart run</button>
+      <button id="quit-btn" class="ghost">Back to menu</button>
+    </div>
+  </section>
+
+  <section id="gameover" class="overlay hidden">
+    <div class="panel small">
+      <p class="eyebrow" id="final-eyebrow">Run over</p>
+      <h1 id="final-score">0</h1>
+      <p id="final-stats" class="sub"></p>
+      <ol id="final-standings" class="standings"></ol>
+      <button id="again-btn" class="primary">Drive again</button>
+      <button id="menu-btn" class="ghost">Back to menu</button>
+    </div>
+  </section>
+
+  <div id="loading">Loading engine…</div>
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

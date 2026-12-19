@@ -1,6 +1,16 @@
 # Assets & licensing
 
-This game ships **zero downloaded models, textures, images, or audio files**.
+## Aston Martin DB10 model (`models/aston-db10.glb`)
+
+Supplied by the project owner (source file named
+`aston_martin_db10__www.vecarz.com-compressed.glb`) and kept **in full at the
+owner's request: 21 MB, ~296k triangles, complete interior and engine**.
+Loaded with GLTFLoader + MeshoptDecoder; static meshes merge by material at
+runtime and the `WHEEL_*` groups stay separate for spin/steering. Licence
+terms of the original model were not verified by the build — check them
+before any commercial use or redistribution beyond this project.
+
+## Everything else is generated in code
 
 - Every car, truck, tree, building, lamp, mountain, and coin is generated at
   runtime from Three.js primitives (`BoxGeometry`, `CylinderGeometry`,

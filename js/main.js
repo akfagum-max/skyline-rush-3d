@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 /* ================================================================
    Skyline Rush 3D v2
@@ -50,29 +51,33 @@ const upgradeCost = (lvl) => 100 + lvl * 150;
 /* ---------- renderer / scene: sunset city ---------- */
 const renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: true, powerPreference: 'high-performance' });
 let quality = 'auto';
-let pixelCap = Math.min(devicePixelRatio || 1, 1.75);
+let pixelCap = Math.min(devicePixelRatio || 1, 2);
 renderer.setPixelRatio(pixelCap);
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.12;
+renderer.toneMappingExposure = 1.28;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xd98a68, 60, 200);
+scene.fog = new THREE.Fog(0xc97a63, 75, 235);
+{
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+}
 const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.1, 320);
 camera.position.set(0, 5.2, 10.5);
 
-scene.add(new THREE.HemisphereLight(0xffd9b0, 0x2c3e57, 1.05));
+scene.add(new THREE.HemisphereLight(0xffe3c2, 0x33415e, 1.3));
 const sun = new THREE.DirectionalLight(0xffb37a, 2.5);
 sun.position.set(-26, 24, -40);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
 Object.assign(sun.shadow.camera, { left: -17, right: 17, top: 22, bottom: -34, far: 110 });
 scene.add(sun, sun.target);
-const fill = new THREE.DirectionalLight(0x7aa8ff, 0.55);
-fill.position.set(20, 14, 24);
+const fill = new THREE.DirectionalLight(0xffd9c0, 1.35);
+fill.position.set(14, 20, 34);
 scene.add(fill);
 
 /* gradient sky dome + sun glow (shader, no texture download) */
@@ -85,9 +90,9 @@ scene.add(fill);
       fragmentShader: `varying vec3 vP;
         void main(){
           float h = clamp(normalize(vP).y, -0.08, 1.0);
-          vec3 horizon = vec3(1.0, 0.55, 0.32);
-          vec3 mid     = vec3(0.55, 0.36, 0.62);
-          vec3 top     = vec3(0.10, 0.14, 0.38);
+          vec3 horizon = vec3(1.0, 0.48, 0.26);
+          vec3 mid     = vec3(0.48, 0.30, 0.66);
+          vec3 top     = vec3(0.06, 0.10, 0.36);
           vec3 c = h < 0.28 ? mix(horizon, mid, smoothstep(0.0, 0.28, h))
                             : mix(mid, top, smoothstep(0.28, 0.85, h));
           gl_FragColor = vec4(c, 1.0);
@@ -143,6 +148,7 @@ const buildingTex = canvasTexture(128, 256, (g, w, h) => {
     g.fillRect(x, y, 10, 11);
   }
 });
+buildingTex.repeat.set(2, 6);
 function billboardTexture(text, bg, fg) {
   return canvasTexture(512, 160, (g, w, h) => {
     const grad = g.createLinearGradient(0, 0, w, h);
@@ -175,7 +181,7 @@ function mat(color, rough = 0.55, metal = 0.25) {
 function paintMat(color) {
   const key = `paint|${color}`;
   if (!matCache.has(key)) matCache.set(key, new THREE.MeshPhysicalMaterial({
-    color, roughness: 0.28, metalness: 0.55, clearcoat: 0.9, clearcoatRoughness: 0.22,
+    color, roughness: 0.16, metalness: 0.6, clearcoat: 1, clearcoatRoughness: 0.12, envMapIntensity: 1.25,
   }));
   return matCache.get(key);
 }
@@ -190,7 +196,7 @@ const MAT = {
   taillight: new THREE.MeshStandardMaterial({ color: 0x7a0d1d, emissive: 0xff1e3c, emissiveIntensity: 2.0 }),
   coin: new THREE.MeshStandardMaterial({ color: 0xffc400, emissive: 0x9a6200, emissiveIntensity: 0.7, roughness: 0.22, metalness: 0.9 }),
   nitroFlame: new THREE.MeshBasicMaterial({ color: 0x37c8ff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }),
-  beam: new THREE.MeshBasicMaterial({ color: 0xfff2bb, transparent: true, opacity: 0.10, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+  beam: new THREE.MeshBasicMaterial({ color: 0xfff2bb, transparent: true, opacity: 0.045, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
 };
 function part(parent, geo, material, x, y, z, sx, sy, sz, shadow = true) {
   const m = new THREE.Mesh(geo, material);
@@ -250,7 +256,7 @@ function createCar(color, { sporty = true, truck = false, glow = false } = {}) {
 
   if (glow) { // player/opponent dressing: underglow + headlight beams + glow sprites
     const under = new THREE.Mesh(GEO.plane, new THREE.MeshBasicMaterial({
-      color, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false,
+      color, transparent: true, opacity: 0.26, blending: THREE.AdditiveBlending, depthWrite: false,
     }));
     under.rotation.x = -Math.PI / 2; under.position.y = 0.04; under.scale.set(2.7, 5.2, 1);
     car.add(under);
@@ -270,6 +276,9 @@ function createCar(color, { sporty = true, truck = false, glow = false } = {}) {
     car.add(tail);
   }
 
+  const blob = new THREE.Mesh(GEO.plane, new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.34, depthWrite: false }));
+  blob.rotation.x = -Math.PI / 2; blob.position.y = 0.025; blob.scale.set(2.75, 5.3, 1);
+  car.add(blob);
   const wheels = [], frontWheels = [];
   for (const [x, z, front] of [[-0.94, -1.45, 1], [0.94, -1.45, 1], [-0.94, 1.45, 0], [0.94, 1.45, 0]]) {
     const pivot = new THREE.Group(); pivot.position.set(x, 0.37, z);
@@ -318,18 +327,18 @@ const WORLD_LEN = 220;
 {
   const asphalt = new THREE.Mesh(
     new THREE.PlaneGeometry(ROAD_HALF * 2 + 1.8, WORLD_LEN + 70),
-    new THREE.MeshStandardMaterial({ map: asphaltTex, roughness: 0.42, metalness: 0.18 })
+    new THREE.MeshStandardMaterial({ map: asphaltTex, roughness: 0.3, metalness: 0.28, envMapIntensity: 0.9 })
   );
   asphalt.rotation.x = -Math.PI / 2;
   asphalt.position.z = -WORLD_LEN / 2 + 20;
   asphalt.receiveShadow = true;
   scene.add(asphalt);
   for (const s of [-1, 1]) {
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(110, WORLD_LEN + 70), mat(0x39543e, 1, 0));
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(110, WORLD_LEN + 70), mat(0x2e4a3e, 1, 0));
     ground.rotation.x = -Math.PI / 2;
     ground.position.set(s * (ROAD_HALF + 55.9), -0.03, -WORLD_LEN / 2 + 20);
     ground.receiveShadow = true; scene.add(ground);
-    const walk = new THREE.Mesh(GEO.box, mat(0x8b93a5, 0.9, 0));
+    const walk = new THREE.Mesh(GEO.box, mat(0x646d82, 0.9, 0));
     walk.scale.set(2.4, 0.14, WORLD_LEN + 70);
     walk.position.set(s * (ROAD_HALF + 1.9), 0.07, -WORLD_LEN / 2 + 20);
     walk.receiveShadow = true; scene.add(walk);
@@ -379,15 +388,15 @@ const addScenery = (mesh, items) => scenery.push({ mesh, items });
   for (let i = 0; i < 80; i++) {
     const x = (i % 2 ? 1 : -1) * rand(11, 30), off = rand(0, WORLD_LEN), s = rand(0.85, 1.75);
     trunks.push({ x, y: 0.7 * s, off, sx: s, sy: 1.4 * s, sz: s });
-    canopies.push({ x, y: 2.9 * s, off, sx: 1.8 * s, sy: 3.4 * s, sz: 1.8 * s });
+    canopies.push({ x, y: 2.75 * s, off, sx: 3.1 * s, sy: 3.3 * s, sz: 3.1 * s });
   }
   addScenery(makeInstanced(GEO.trunk, mat(0x5d4030, 1, 0), trunks.length), trunks);
-  addScenery(makeInstanced(GEO.cone, mat(0x2c6e3e, 0.95, 0), canopies.length, true), canopies);
+  addScenery(makeInstanced(GEO.sphere, mat(0x2f7a42, 0.95, 0), canopies.length, true), canopies);
 }
 { // lit city buildings
   const items = [];
   const mesh = makeInstanced(GEO.box,
-    new THREE.MeshStandardMaterial({ map: buildingTex, emissive: 0xffca7a, emissiveMap: buildingTex, emissiveIntensity: 0.55, roughness: 0.85 }),
+    new THREE.MeshStandardMaterial({ map: buildingTex, emissive: 0xffca7a, emissiveMap: buildingTex, emissiveIntensity: 0.85, roughness: 0.85 }),
     46, true);
   const palette = [0xffffff, 0xdfe8ff, 0xffe2c4, 0xc4d2e8, 0xf2d7da].map(c => new THREE.Color(c));
   for (let i = 0; i < 46; i++) {
@@ -416,7 +425,15 @@ const addScenery = (mesh, items) => scenery.push({ mesh, items });
     sx: rand(18, 42), sy: rand(2.4, 4.5), sz: rand(7, 13),
   });
   addScenery(makeInstanced(GEO.sphere,
-    new THREE.MeshStandardMaterial({ color: 0xffd9c9, transparent: true, opacity: 0.5, roughness: 1 }), items.length), items);
+    new THREE.MeshStandardMaterial({ color: 0xffd9c9, transparent: true, opacity: 0.34, roughness: 1 }), items.length), items);
+}
+{ // neon edge strips — cyan left, magenta right
+  for (const [side, color] of [[-1, 0x00e5ff], [1, 0xff2e88]]) {
+    const items = [];
+    for (let i = 0; i < 28; i++) items.push({ x: side * (ROAD_HALF + 0.28), y: 0.09, off: i * 8, sx: 0.14, sy: 0.14, sz: 4.6 });
+    addScenery(makeInstanced(GEO.box,
+      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 2.2 }), items.length), items);
+  }
 }
 /* billboards (few, recycled by hand) */
 const billboards = [];
@@ -444,7 +461,8 @@ function updateScenery(distance) {
   for (const { mesh, items } of scenery) {
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
-      dummy.position.set(it.x, it.y, 18 - ((it.off + distance) % WORLD_LEN));
+      const rel = ((it.off - distance) % WORLD_LEN + WORLD_LEN) % WORLD_LEN;
+      dummy.position.set(it.x, it.y, 18 - rel);
       dummy.scale.set(it.sx, it.sy, it.sz);
       dummy.rotation.set(0, 0, 0);
       dummy.updateMatrix();
@@ -452,7 +470,7 @@ function updateScenery(distance) {
     }
     mesh.instanceMatrix.needsUpdate = true;
   }
-  for (const b of billboards) b.grp.position.z = 18 - ((b.off + distance) % WORLD_LEN);
+  for (const b of billboards) b.grp.position.z = 18 - (((b.off - distance) % WORLD_LEN + WORLD_LEN) % WORLD_LEN);
   asphaltTex.offset.y = (distance / (WORLD_LEN + 70)) * 60 % 1;
 }
 
@@ -525,6 +543,7 @@ function spec() {
 function buildPlayer() {
   if (player) scene.remove(player);
   player = createCar(playerColor(), { sporty: true, glow: true });
+  player.scale.setScalar(1.13);
   player.position.set(state.x, 0, 0);
   scene.add(player);
 }
@@ -670,7 +689,7 @@ $('quality').onchange = (e) => { quality = e.target.value; applyQuality(); };
 function applyQuality() {
   if (quality === 'low') { pixelCap = 1; renderer.shadowMap.enabled = false; }
   else if (quality === 'high') { pixelCap = Math.min(devicePixelRatio || 1, 2); renderer.shadowMap.enabled = true; }
-  else { pixelCap = Math.min(devicePixelRatio || 1, 1.75); renderer.shadowMap.enabled = true; }
+  else { pixelCap = Math.min(devicePixelRatio || 1, 2); renderer.shadowMap.enabled = true; }
   renderer.setPixelRatio(pixelCap);
   scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
 }
@@ -1152,13 +1171,13 @@ function update(dt) {
 
   // camera
   camera.position.x = lerp(camera.position.x, state.x * 0.62, 1 - Math.exp(-5 * dt));
-  camera.position.y = 5.05 + clamp(state.speed / s.top, 0, 1) * 0.55;
-  camera.position.z = 10.6;
+  camera.position.y = 4.15 + clamp(state.speed / s.top, 0, 1) * 0.5;
+  camera.position.z = 9.1;
   if (state.shake > 0) {
     camera.position.x += rand(-1, 1) * 0.22 * state.shake;
     camera.position.y += rand(-1, 1) * 0.18 * state.shake;
   }
-  camera.lookAt(state.x * 0.85, 1.15, -14);
+  camera.lookAt(state.x * 0.85, 1.0, -16);
   const targetFov = 68 + clamp(state.speed / (s.top * 1.35), 0, 1) * 14;
   if (Math.abs(camera.fov - targetFov) > 0.05) {
     camera.fov = lerp(camera.fov, targetFov, 1 - Math.exp(-3.5 * dt));
@@ -1196,7 +1215,7 @@ function menuScene(dt) {
   player.position.x = Math.sin(state.distance * 0.02) * 2.4;
   player.rotation.y = -Math.cos(state.distance * 0.02) * 0.1;
   for (const w of player.userData.wheels) w.rotation.x -= dt * 11 / 0.37;
-  camera.position.set(player.position.x * 0.55, 4.6, 11.5);
+  camera.position.set(player.position.x * 0.55, 3.9, 10.2);
   camera.lookAt(player.position.x * 0.8, 1.1, -14);
   $('speed-fx').style.opacity = 0;
   updateScenery(state.distance);
@@ -1217,7 +1236,7 @@ function countdownScene(dt) {
   }
   // grid view: player + nearby racers
   player.position.x = state.x;
-  camera.position.set(state.x * 0.6, 4.4, 11.8);
+  camera.position.set(state.x * 0.6, 3.8, 10.4);
   camera.lookAt(state.x * 0.8, 1.1, -14);
   for (const o of opponents) {
     const z = -(o.distance - state.distance);

@@ -128,3 +128,26 @@ code{background:rgba(255,255,255,.1);padding:1px 6px;border-radius:6px;font-size
 #race-progress-bar{height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,var(--accent2),var(--accent))}
 #race-progress-text{position:absolute;right:0;top:15px;font-size:12px;color:#dbe4ff;text-shadow:0 1px 6px #000}
 @media (max-width:560px){.mode-grid{grid-template-columns:1fr}#upgrades{grid-template-columns:1fr}}
+
+/* --- v3: Asphalt-style HUD --- */
+#pause-btn{right:auto;left:12px}
+#mute-btn{right:auto;left:62px}
+.hud-left{top:calc(64px + env(safe-area-inset-top));flex-direction:column;align-items:flex-start}
+.pill{border-radius:8px;background:rgba(8,10,26,.55);border-left:3px solid var(--accent);
+  font-style:italic;letter-spacing:.02em}
+.hud-right{top:calc(12px + env(safe-area-inset-top));bottom:auto;width:190px}
+#speedo{font-style:italic;font-size:58px;color:#fff}
+#speedo span{color:var(--accent2)}
+#race-timer{display:inline-block;margin-top:2px;background:#d7263d;color:#fff;font-weight:900;
+  font-style:italic;padding:3px 12px;border-radius:6px;font-size:16px;letter-spacing:.04em}
+.hud-right .bar-wrap{height:11px;transform:skewX(-14deg);border-radius:3px}
+.hud-right .bar-wrap>div{border-radius:3px}
+#nitro-bar{background:linear-gradient(90deg,#ffe600,#ffb703)}
+#race-progress{top:calc(20px + env(safe-area-inset-top));width:min(340px,44vw);height:10px;
+  transform:translateX(-50%) skewX(-14deg);border-radius:3px}
+#race-progress-bar{background:linear-gradient(90deg,#ffe600,#ffb703);border-radius:3px}
+#toast{font-style:italic;color:#ffe600}
+@media (max-width:560px){
+  #speedo{font-size:42px}.hud-right{width:140px;bottom:auto}
+  #race-progress{display:none}
+}

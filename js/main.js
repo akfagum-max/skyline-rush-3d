@@ -4,6 +4,9 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 
 /* ================================================================
    Skyline Rush 3D v2
@@ -24,6 +27,7 @@ const rand = (a, b) => a + Math.random() * (b - a);
 const pick = (arr) => arr[(Math.random() * arr.length) | 0];
 
 const CARS = [
+  { id: 'db10', name: 'Aston DB10', color: 0xc7ccd4, top: 72, accel: 20, grip: 15, blurb: 'Real 3D model · V12 grand tourer' },
   { id: 'falcon', name: 'Falcon GT', color: 0xffb703, top: 64, accel: 18, grip: 15.5, blurb: 'Balanced all-rounder' },
   { id: 'viper', name: 'Viper X', color: 0xff2e63, top: 75, accel: 21, grip: 13, blurb: 'Fastest, twitchy steering' },
   { id: 'atlas', name: 'Atlas SUV', color: 0x00b4d8, top: 56, accel: 15, grip: 18.5, blurb: 'Stable, forgiving, tough' },
@@ -651,14 +655,126 @@ function spec() {
     nitroDrain: 0.32 - u.nitro * 0.028,
   };
 }
+/* ---------- Aston Martin DB10: real GLB model (user-supplied) ----------
+   Optimised from 21 MB / 514 meshes to ~2.1 MB: interior+engine stripped,
+   geometry simplified, textures 512px WebP, meshopt compression.
+   At runtime static meshes merge by material (~58 draw calls);
+   WHEEL_LF/RF/LR/RR groups stay separate so wheels spin and steer. */
+let db10Template = null, db10PaintMats = [];
+function mergeMeshes(meshes, matrixFor) {
+  const byMat = new Map();
+  for (const mesh of meshes) {
+    let geo = mesh.geometry.clone();
+    for (const name of Object.keys(geo.attributes))
+      if (!['position', 'normal', 'uv'].includes(name)) geo.deleteAttribute(name);
+    if (!geo.attributes.uv) {
+      const n = geo.attributes.position.count;
+      geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+    }
+    if (geo.index) geo = geo.toNonIndexed();
+    geo.applyMatrix4(matrixFor(mesh));
+    const key = mesh.material.uuid;
+    if (!byMat.has(key)) byMat.set(key, { material: mesh.material, geos: [] });
+    byMat.get(key).geos.push(geo);
+  }
+  const group = new THREE.Group();
+  for (const { material, geos } of byMat.values()) {
+    const merged = BufferGeometryUtils.mergeGeometries(geos, false);
+    geos.forEach(g => g.dispose());
+    if (!merged) continue;
+    const m = new THREE.Mesh(merged, material);
+    m.castShadow = true;
+    group.add(m);
+  }
+  return group;
+}
+function prepareDB10(sceneRoot) {
+  sceneRoot.updateMatrixWorld(true);
+  const wheelNodes = [], staticMeshes = [];
+  sceneRoot.traverse(o => { if (/^WHEEL_/.test(o.name)) wheelNodes.push(o); });
+  const inWheel = o => { for (let n = o; n; n = n.parent) if (/^WHEEL_/.test(n.name)) return true; return false; };
+  sceneRoot.traverse(o => { if (o.isMesh && !inWheel(o)) staticMeshes.push(o); });
+  const model = new THREE.Group();
+  model.add(mergeMeshes(staticMeshes, m => m.matrixWorld));
+  const wheels = [], frontWheels = [];
+  for (const node of wheelNodes) {
+    const pos = new THREE.Vector3();
+    node.getWorldPosition(pos);
+    const pivot = new THREE.Group(); pivot.position.copy(pos);
+    const spin = new THREE.Group();
+    const meshes = [];
+    node.traverse(o => { if (o.isMesh) meshes.push(o); });
+    const inv = new THREE.Matrix4().makeTranslation(-pos.x, -pos.y, -pos.z);
+    spin.add(mergeMeshes(meshes, m => inv.clone().multiply(m.matrixWorld)));
+    pivot.add(spin); model.add(pivot);
+    wheels.push(spin);
+    if (/_[LR]F_/.test(node.name)) frontWheels.push(pivot);
+  }
+  const wrap = new THREE.Group();       // model nose is +Z; game nose is -Z
+  wrap.rotation.y = Math.PI;
+  wrap.scale.setScalar(4.75 / 4.406);
+  wrap.position.y = 0.15;               // ground the tyres (bounds min y -0.14)
+  wrap.add(model);
+  const car = new THREE.Group();
+  const bodyG = new THREE.Group(); bodyG.add(wrap); car.add(bodyG);
+  const blob = new THREE.Mesh(GEO.plane, new THREE.MeshBasicMaterial({
+    color: 0x000000, transparent: true, opacity: 0.34, depthWrite: false }));
+  blob.rotation.x = -Math.PI / 2; blob.position.y = 0.025; blob.scale.set(2.75, 5.3, 1);
+  car.add(blob);
+  const glow = new THREE.Mesh(GEO.plane, new THREE.MeshBasicMaterial({
+    color: 0x37c8ff, transparent: true, opacity: 0.26,
+    blending: THREE.AdditiveBlending, depthWrite: false }));
+  glow.rotation.x = -Math.PI / 2; glow.position.y = 0.04; glow.scale.set(2.9, 5.6, 1);
+  car.add(glow);
+  const flames = new THREE.Group();
+  for (const sd of [-1, 1]) {
+    const f = new THREE.Mesh(GEO.cone, MAT.nitroFlame);
+    f.rotation.x = -Math.PI / 2; f.position.set(sd * 0.46, 0.36, 3.0); f.scale.set(0.26, 1.25, 0.26);
+    flames.add(f);
+    const sp = glowSprite(0x37c8ff, 1.3, 0.8); sp.material.fog = true;
+    sp.position.set(sd * 0.46, 0.36, 2.55); flames.add(sp);
+  }
+  flames.visible = false; car.add(flames);
+  car.userData = { bodyG, wheels, frontWheels, flames, spinDir: 1 };
+  return car;
+}
+{
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
+  loader.load('./models/aston-db10.glb', gltf => {
+    gltf.scene.traverse(o => {
+      if (o.isMesh && o.material && o.material.clearcoat > 0 && !db10PaintMats.includes(o.material))
+        db10PaintMats.push(o.material);
+    });
+    db10Template = prepareDB10(gltf.scene);
+    const el = document.getElementById('db10-status');
+    if (el) el.textContent = 'Real 3D model · V12 grand tourer';
+    if (CARS[state.carIndex].id === 'db10') buildPlayer();
+  }, undefined, () => {
+    const el = document.getElementById('db10-status');
+    if (el) el.textContent = 'Model failed to load — using stand-in';
+  });
+}
+function applyDB10Paint() {
+  const paint = PAINTS[garage.paint];
+  for (const m of db10PaintMats) m.color.set(paint === null ? 0xffffff : paint);
+}
 function buildPlayer() {
   if (player) scene.remove(player);
-  player = createCar(playerColor(), { sporty: true, glow: true });
-  player.scale.setScalar(1.13);
-  const tailLight = new THREE.PointLight(0xff5a2e, 20, 15, 2);
-  tailLight.position.set(0, 1.0, 3.6); player.add(tailLight);
-  const headLight = new THREE.PointLight(0x66d9ff, 13, 16, 2);
-  headLight.position.set(0, 0.9, -4.2); player.add(headLight);
+  if (CARS[state.carIndex].id === 'db10' && db10Template) {
+    applyDB10Paint();
+    player = db10Template;
+  } else {
+    player = createCar(playerColor(), { sporty: true, glow: true });
+    player.scale.setScalar(1.13);
+  }
+  if (!player.userData.lightsAdded) {
+    player.userData.lightsAdded = true;
+    const tailLight = new THREE.PointLight(0xff5a2e, 20, 15, 2);
+    tailLight.position.set(0, 1.0, 3.6); player.add(tailLight);
+    const headLight = new THREE.PointLight(0x66d9ff, 13, 16, 2);
+    headLight.position.set(0, 0.9, -4.2); player.add(headLight);
+  }
   player.position.set(state.x, 0, 0);
   scene.add(player);
 }
@@ -759,7 +875,7 @@ CARS.forEach((car, i) => {
   const b = document.createElement('button');
   b.className = 'car-card' + (i === 0 ? ' selected' : '');
   b.innerHTML = `<div class="car-swatch" style="background:#${car.color.toString(16).padStart(6, '0')}"></div>
-    <strong>${car.name}</strong><small>${car.blurb}<br>Top ${Math.round(car.top * 3.6)} km/h</small>`;
+    <strong>${car.name}</strong><small>${car.id === 'db10' ? '<span id="db10-status">Loading 3D model…</span>' : car.blurb}<br>Top ${Math.round(car.top * 3.6)} km/h</small>`;
   b.onclick = () => {
     state.carIndex = i;
     picker.querySelectorAll('.car-card').forEach((el, j) => el.classList.toggle('selected', j === i));
@@ -1175,7 +1291,7 @@ function update(dt) {
   player.rotation.y = -state.steer * 0.17 * clamp(state.speed / 30, 0, 1);
   player.userData.bodyG.rotation.z = state.steer * 0.055;
   player.userData.bodyG.position.y = Math.sin(state.distance * 0.9) * 0.012 * clamp(state.speed / 30, 0, 1);
-  for (const w of player.userData.wheels) w.rotation.x -= state.speed * dt / 0.37;
+  for (const w of player.userData.wheels) w.rotation.x += (player.userData.spinDir || -1) * state.speed * dt / 0.37;
   for (const p of player.userData.frontWheels) p.rotation.y = -state.steer * 0.42;
   player.userData.flames.visible = nitroOn;
   if (nitroOn) {
@@ -1349,7 +1465,7 @@ function menuScene(dt) {
   state.distance += dt * 11;
   player.position.x = Math.sin(state.distance * 0.02) * 2.4;
   player.rotation.y = -Math.cos(state.distance * 0.02) * 0.1;
-  for (const w of player.userData.wheels) w.rotation.x -= dt * 11 / 0.37;
+  for (const w of player.userData.wheels) w.rotation.x += (player.userData.spinDir || -1) * dt * 11 / 0.37;
   camera.position.set(player.position.x * 0.55, 3.9, 10.2);
   camera.lookAt(player.position.x * 0.8, 1.1, -14);
   $('speed-fx').style.opacity = 0;

@@ -12,6 +12,8 @@ match a native AAA budget, but it can get startlingly close in look and feel.
 - [x] Asphalt-style HUD (POS / DIST / KM/H / timer / nitro)
 - [x] Real car model pipeline (GLB + meshopt, merged draw calls, spinning wheels)
 - [x] Live on GitHub Pages, deploy + repair rules in DEPLOYMENT.md
+- [x] Slow Roads scenic mode: winding road, rolling hills, golden-hour theme, auto-cruise
+- [x] Showcase turntable menu, model loading %, ambient menu music
 
 ## Phase 1 — Visual quality
 - [ ] Real GLB models for every player car + traffic variants (LOD tiers)

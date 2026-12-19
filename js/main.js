@@ -77,7 +77,8 @@ scene.fog = new THREE.Fog(0x0a1026, 55, 215);
 const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.1, 320);
 camera.position.set(0, 5.2, 10.5);
 
-scene.add(new THREE.HemisphereLight(0x8fb7ff, 0x141a2e, 0.85));
+const hemi = new THREE.HemisphereLight(0x8fb7ff, 0x141a2e, 0.85);
+scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xaac8ff, 1.5);
 sun.position.set(-26, 24, -40);
 sun.castShadow = true;
@@ -96,20 +97,23 @@ composer.addPass(new OutputPass());
 let bloomOn = true;
 
 /* gradient sky dome + sun glow (shader, no texture download) */
+const skyUniforms = {
+  uHorizon: { value: new THREE.Color(0xfa5c38) },
+  uMid: { value: new THREE.Color(0x29246b) },
+  uTop: { value: new THREE.Color(0x040821) },
+};
 {
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(300, 24, 14),
     new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false, fog: false,
+      side: THREE.BackSide, depthWrite: false, fog: false, uniforms: skyUniforms,
       vertexShader: 'varying vec3 vP; void main(){ vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
       fragmentShader: `varying vec3 vP;
+        uniform vec3 uHorizon; uniform vec3 uMid; uniform vec3 uTop;
         void main(){
           float h = clamp(normalize(vP).y, -0.08, 1.0);
-          vec3 horizon = vec3(0.98, 0.36, 0.22);
-          vec3 mid     = vec3(0.16, 0.14, 0.42);
-          vec3 top     = vec3(0.015, 0.03, 0.13);
-          vec3 c = h < 0.28 ? mix(horizon, mid, smoothstep(0.0, 0.28, h))
-                            : mix(mid, top, smoothstep(0.28, 0.85, h));
+          vec3 c = h < 0.28 ? mix(uHorizon, uMid, smoothstep(0.0, 0.28, h))
+                            : mix(uMid, uTop, smoothstep(0.28, 0.85, h));
           gl_FragColor = vec4(c, 1.0);
         }`,
     })
@@ -194,6 +198,7 @@ const GEO = {
   dash: new THREE.BoxGeometry(0.18, 0.02, 2.4),
   plane: new THREE.PlaneGeometry(1, 1),
   torus: new THREE.TorusGeometry(0.34, 0.035, 8, 24),
+  rock: new THREE.IcosahedronGeometry(1, 0),
 };
 const matCache = new Map();
 function mat(color, rough = 0.55, metal = 0.25) {
@@ -360,6 +365,8 @@ function nameTag(text, color = '#ffffff') {
 
 /* ---------- world ---------- */
 const WORLD_LEN = 220;
+const cityStatic = [], groundMats = [], mountainMats = [];
+let asphaltMesh = null;
 {
   const asphalt = new THREE.Mesh(
     new THREE.PlaneGeometry(ROAD_HALF * 2 + 1.8, WORLD_LEN + 70),
@@ -368,26 +375,28 @@ const WORLD_LEN = 220;
   asphalt.rotation.x = -Math.PI / 2;
   asphalt.position.z = -WORLD_LEN / 2 + 20;
   asphalt.receiveShadow = true;
+  asphaltMesh = asphalt;
   scene.add(asphalt);
   for (const s of [-1, 1]) {
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(110, WORLD_LEN + 70), mat(0x10182a, 1, 0));
+    const gMat = mat(0x10182a, 1, 0); groundMats.push(gMat);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(110, WORLD_LEN + 70), gMat);
     ground.rotation.x = -Math.PI / 2;
     ground.position.set(s * (ROAD_HALF + 55.9), -0.03, -WORLD_LEN / 2 + 20);
     ground.receiveShadow = true; scene.add(ground);
     const walk = new THREE.Mesh(GEO.box, mat(0x232c44, 0.85, 0.1));
     walk.scale.set(2.4, 0.14, WORLD_LEN + 70);
     walk.position.set(s * (ROAD_HALF + 1.9), 0.07, -WORLD_LEN / 2 + 20);
-    walk.receiveShadow = true; scene.add(walk);
+    walk.receiveShadow = true; scene.add(walk); cityStatic.push(walk);
     const edge = new THREE.Mesh(GEO.box, mat(0xf5f7fa, 0.7, 0));
     edge.scale.set(0.22, 0.02, WORLD_LEN + 70);
     edge.position.set(s * (ROAD_HALF - 0.25), 0.012, -WORLD_LEN / 2 + 20);
-    scene.add(edge);
+    scene.add(edge); cityStatic.push(edge);
     const rail = new THREE.Mesh(GEO.box, MAT.chrome);
     rail.scale.set(0.1, 0.3, WORLD_LEN + 70);
     rail.position.set(s * (ROAD_HALF + 0.85), 0.58, -WORLD_LEN / 2 + 20);
-    scene.add(rail);
+    scene.add(rail); cityStatic.push(rail);
   }
-  const mMat = mat(0x16203e, 1, 0);
+  const mMat = mat(0x16203e, 1, 0); mountainMats.push(mMat);
   for (let i = 0; i < 9; i++) {
     const m = new THREE.Mesh(GEO.cone, mMat);
     m.position.set((i % 2 ? 1 : -1) * rand(58, 100), 0, -70 - i * 24);
@@ -403,7 +412,8 @@ function makeInstanced(geo, material, count, shadow = false) {
 }
 const dummy = new THREE.Object3D();
 const scenery = [];
-const addScenery = (mesh, items) => scenery.push({ mesh, items });
+let canopyMat = null, cloudMat = null;
+const addScenery = (mesh, items, kind = 'both') => scenery.push({ mesh, items, kind });
 { // lane dashes
   const items = [];
   for (const x of [-3.27, 0, 3.27]) for (let i = 0; i < 28; i++) items.push({ x, y: 0.015, off: i * 8, sx: 1, sy: 1, sz: 1 });
@@ -427,7 +437,8 @@ const addScenery = (mesh, items) => scenery.push({ mesh, items });
     canopies.push({ x, y: 2.75 * s, off, sx: 3.1 * s, sy: 3.3 * s, sz: 3.1 * s });
   }
   addScenery(makeInstanced(GEO.trunk, mat(0x5d4030, 1, 0), trunks.length), trunks);
-  addScenery(makeInstanced(GEO.sphere, mat(0x14352a, 0.95, 0), canopies.length, true), canopies);
+  canopyMat = mat(0x14352a, 0.95, 0);
+  addScenery(makeInstanced(GEO.sphere, canopyMat, canopies.length, true), canopies);
 }
 { // lit city buildings
   const items = [];
@@ -441,7 +452,7 @@ const addScenery = (mesh, items) => scenery.push({ mesh, items });
     mesh.setColorAt(i, pick(palette));
   }
   mesh.instanceColor.needsUpdate = true;
-  addScenery(mesh, items);
+  addScenery(mesh, items, 'city');
 }
 { // lamp posts + glowing heads
   const poles = [], heads = [];
@@ -450,9 +461,9 @@ const addScenery = (mesh, items) => scenery.push({ mesh, items });
     poles.push({ x: side * (ROAD_HALF + 1.6), y: 2.7, off, sx: 1, sy: 5.4, sz: 1 });
     heads.push({ x: side * (ROAD_HALF + 0.9), y: 5.45, off, sx: 1.5, sy: 0.16, sz: 0.34 });
   }
-  addScenery(makeInstanced(GEO.pole, MAT.chrome, poles.length), poles);
+  addScenery(makeInstanced(GEO.pole, MAT.chrome, poles.length), poles, 'city');
   addScenery(makeInstanced(GEO.box,
-    new THREE.MeshStandardMaterial({ color: 0xfff1c4, emissive: 0xffdf94, emissiveIntensity: 2.6 }), heads.length), heads);
+    new THREE.MeshStandardMaterial({ color: 0xfff1c4, emissive: 0xffdf94, emissiveIntensity: 2.6 }), heads.length), heads, 'city');
 }
 { // clouds
   const items = [];
@@ -461,14 +472,14 @@ const addScenery = (mesh, items) => scenery.push({ mesh, items });
     sx: rand(18, 42), sy: rand(2.4, 4.5), sz: rand(7, 13),
   });
   addScenery(makeInstanced(GEO.sphere,
-    new THREE.MeshStandardMaterial({ color: 0x2a3a66, transparent: true, opacity: 0.3, roughness: 1 }), items.length), items);
+    cloudMat = new THREE.MeshStandardMaterial({ color: 0x2a3a66, transparent: true, opacity: 0.3, roughness: 1 }), items.length), items);
 }
 { // neon edge strips — cyan left, magenta right
   for (const [side, color] of [[-1, 0x00e5ff], [1, 0xff2e88]]) {
     const items = [];
     for (let i = 0; i < 28; i++) items.push({ x: side * (ROAD_HALF + 0.28), y: 0.09, off: i * 8, sx: 0.14, sy: 0.14, sz: 4.6 });
     addScenery(makeInstanced(GEO.box,
-      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 2.2 }), items.length), items);
+      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 2.2 }), items.length), items, 'city');
   }
 }
 { // neon reflections smeared on the wet asphalt
@@ -484,7 +495,7 @@ const addScenery = (mesh, items) => scenery.push({ mesh, items });
     mesh.setColorAt(i, pick(cols));
   }
   mesh.instanceColor.needsUpdate = true;
-  addScenery(mesh, items);
+  addScenery(mesh, items, 'city');
 }
 { // tire stacks along the barriers
   const items = [];
@@ -492,7 +503,92 @@ const addScenery = (mesh, items) => scenery.push({ mesh, items });
     const side = i % 2 ? 1 : -1;
     items.push({ x: side * (ROAD_HALF + 1.75), y: 0.45, off: Math.floor(i / 2) * 16 + 6, sx: 1.15, sy: 0.9, sz: 1.15 });
   }
-  addScenery(makeInstanced(GEO.wheel, mat(0x17181e, 0.95, 0), items.length), items);
+  addScenery(makeInstanced(GEO.wheel, mat(0x17181e, 0.95, 0), items.length), items, 'city');
+}
+{ // rolling hills + rocks for Slow Roads scenic mode
+  const hills = [], mesh = makeInstanced(GEO.sphere,
+    new THREE.MeshStandardMaterial({ roughness: 1 }), 44);
+  const greens = [0x5d8f4e, 0x6fa356, 0x4c7a42, 0x86b364, 0x77995a].map(c => new THREE.Color(c));
+  for (let i = 0; i < 44; i++) {
+    const side = i % 2 ? 1 : -1, sc = rand(16, 42);
+    hills.push({ x: side * rand(24, 78), y: -sc * rand(0.32, 0.45), off: rand(0, WORLD_LEN),
+      sx: sc, sy: sc * rand(0.42, 0.62), sz: sc });
+    mesh.setColorAt(i, pick(greens));
+  }
+  mesh.instanceColor.needsUpdate = true;
+  addScenery(mesh, hills, 'scenic');
+  const rocks = [];
+  for (let i = 0; i < 36; i++)
+    rocks.push({ x: (i % 2 ? 1 : -1) * rand(9.5, 20), y: 0.3, off: rand(0, WORLD_LEN),
+      sx: rand(0.7, 2.2), sy: rand(0.6, 1.6), sz: rand(0.7, 2.2) });
+  addScenery(makeInstanced(GEO.rock, mat(0x8a8d94, 1, 0), rocks.length, true), rocks, 'scenic');
+}
+/* Slow Roads scenic mode: winding road through hills */
+let scenic = false;
+const roadCenter = d => 15 * Math.sin(d * 0.0038) + 8 * Math.sin(d * 0.0015 + 1.7);
+const roadSlope = d => (roadCenter(d + 4) - roadCenter(d - 4)) / 8;
+const scenicRoad = makeInstanced(GEO.plane,
+  new THREE.MeshStandardMaterial({ color: 0x3c4149, roughness: 0.82, metalness: 0.04 }), 64);
+scenicRoad.receiveShadow = true;
+const scenicEdges = makeInstanced(GEO.plane,
+  new THREE.MeshStandardMaterial({ color: 0xf5f7fa, roughness: 0.7 }), 128);
+function updateScenicRoad(distance) {
+  for (let i = 0; i < 64; i++) {
+    const ahead = i * 4 - 14, d = distance + ahead;
+    dummy.position.set(roadCenter(d), 0.012, -ahead);
+    dummy.scale.set(ROAD_HALF * 2 + 1.6, 4.7, 1);
+    dummy.rotation.set(-Math.PI / 2, 0, -Math.atan(roadSlope(d)));
+    dummy.updateMatrix();
+    scenicRoad.setMatrixAt(i, dummy.matrix);
+    for (let e = 0; e < 2; e++) {
+      dummy.position.x += (e ? 1 : -1) * (ROAD_HALF - 0.3);
+      dummy.position.y = 0.025;
+      dummy.scale.set(0.22, 4.7, 1);
+      dummy.updateMatrix();
+      scenicEdges.setMatrixAt(i * 2 + e, dummy.matrix);
+      dummy.position.x -= (e ? 1 : -1) * (ROAD_HALF - 0.3);
+    }
+  }
+  scenicRoad.instanceMatrix.needsUpdate = true;
+  scenicEdges.instanceMatrix.needsUpdate = true;
+}
+function setTheme(toScenic) {
+  scenic = toScenic;
+  for (const { mesh, kind } of scenery)
+    mesh.visible = kind === 'both' || (toScenic ? kind === 'scenic' : kind === 'city');
+  for (const m of cityStatic) m.visible = !toScenic;
+  for (const b of billboards) b.grp.visible = !toScenic;
+  asphaltMesh.visible = !toScenic;
+  scenicRoad.visible = scenicEdges.visible = toScenic;
+  rain.visible = !toScenic;
+  bloomPass.strength = toScenic ? 0.25 : 0.85;
+  if (toScenic) { // Slow Roads golden-hour countryside
+    skyUniforms.uHorizon.value.set(0xffd9a0);
+    skyUniforms.uMid.value.set(0x9fc7e8);
+    skyUniforms.uTop.value.set(0x4a90d9);
+    scene.fog.color.set(0xcfe0ea); scene.fog.near = 90; scene.fog.far = 290;
+    hemi.color.set(0xcfe8ff); hemi.groundColor.set(0x6a8f5a); hemi.intensity = 1.15;
+    sun.color.set(0xffe3b3); sun.intensity = 2.4;
+    fill.color.set(0xffffff); fill.intensity = 0.55;
+    sunGlow.material.color.set(0xffdf9e);
+    groundMats.forEach(m => m.color.set(0x6f9a52));
+    mountainMats.forEach(m => m.color.set(0x7d94b8));
+    if (canopyMat) canopyMat.color.set(0x3e7d3a);
+    if (cloudMat) { cloudMat.color.set(0xffffff); cloudMat.opacity = 0.75; }
+  } else { // neon night city
+    skyUniforms.uHorizon.value.set(0xfa5c38);
+    skyUniforms.uMid.value.set(0x29246b);
+    skyUniforms.uTop.value.set(0x040821);
+    scene.fog.color.set(0x0a1026); scene.fog.near = 55; scene.fog.far = 215;
+    hemi.color.set(0x8fb7ff); hemi.groundColor.set(0x141a2e); hemi.intensity = 0.85;
+    sun.color.set(0xaac8ff); sun.intensity = 1.5;
+    fill.color.set(0xffc9a3); fill.intensity = 1.15;
+    sunGlow.material.color.set(0xff7a3c);
+    groundMats.forEach(m => m.color.set(0x10182a));
+    mountainMats.forEach(m => m.color.set(0x16203e));
+    if (canopyMat) canopyMat.color.set(0x14352a);
+    if (cloudMat) { cloudMat.color.set(0x2a3a66); cloudMat.opacity = 0.3; }
+  }
 }
 /* billboards (few, recycled by hand) */
 const billboards = [];
@@ -523,15 +619,17 @@ function updateScenery(distance) {
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       const rel = ((it.off - distance) % WORLD_LEN + WORLD_LEN) % WORLD_LEN;
-      dummy.position.set(it.x, it.y, 18 - rel);
+      const aheadD = distance + rel - 18;
+      dummy.position.set(it.x + (scenic ? roadCenter(aheadD) : 0), it.y, 18 - rel);
       dummy.scale.set(it.sx, it.sy, it.sz);
-      dummy.rotation.set(it.rx || 0, 0, 0);
+      dummy.rotation.set(it.rx || 0, scenic && !it.rx ? -Math.atan(roadSlope(aheadD)) : 0, 0);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
     }
     mesh.instanceMatrix.needsUpdate = true;
   }
   for (const b of billboards) b.grp.position.z = 18 - (((b.off - distance) % WORLD_LEN + WORLD_LEN) % WORLD_LEN);
+  if (scenic) updateScenicRoad(distance);
   asphaltTex.offset.y = (distance / (WORLD_LEN + 70)) * 60 % 1;
 }
 
@@ -750,7 +848,10 @@ function prepareDB10(sceneRoot) {
     const el = document.getElementById('db10-status');
     if (el) el.textContent = 'Real 3D model · V12 grand tourer';
     if (CARS[state.carIndex].id === 'db10') buildPlayer();
-  }, undefined, () => {
+  }, ev => {
+    const el = document.getElementById('db10-status');
+    if (el && ev.total) el.textContent = `Loading 3D model… ${Math.round(ev.loaded / ev.total * 100)}%`;
+  }, () => {
     const el = document.getElementById('db10-status');
     if (el) el.textContent = 'Model failed to load — using stand-in';
   });
@@ -778,6 +879,7 @@ function buildPlayer() {
   player.position.set(state.x, 0, 0);
   scene.add(player);
 }
+setTheme(false);
 buildPlayer();
 $('best').textContent = state.best;
 $('player-name').value = garage.name;
@@ -851,6 +953,20 @@ function initAudio() {
     audio.gain = audio.ctx.createGain(); audio.gain.gain.value = 0;
     audio.osc.connect(filter).connect(audio.gain).connect(audio.ctx.destination);
     audio.osc.start();
+    // ambient menu pad: slow Am-add9 chord, very quiet
+    audio.padGain = audio.ctx.createGain(); audio.padGain.gain.value = 0.028;
+    const padFilter = audio.ctx.createBiquadFilter();
+    padFilter.type = 'lowpass'; padFilter.frequency.value = 900;
+    audio.padGain.connect(padFilter).connect(audio.ctx.destination);
+    for (const f of [110, 164.81, 261.63, 329.63, 493.88]) {
+      const o = audio.ctx.createOscillator();
+      o.type = 'triangle'; o.frequency.value = f;
+      o.detune.value = rand(-4, 4);
+      o.connect(audio.padGain); o.start();
+    }
+    const lfo = audio.ctx.createOscillator(), lfoGain = audio.ctx.createGain();
+    lfo.frequency.value = 0.07; lfoGain.gain.value = 320;
+    lfo.connect(lfoGain).connect(padFilter.frequency); lfo.start();
   } catch { /* optional */ }
 }
 function beep(freq, dur = 0.12, type = 'sine', vol = 0.16) {
@@ -866,6 +982,7 @@ function updateAudio() {
   if (!audio.ctx) return;
   const on = state.mode === 'playing' && !audio.muted;
   audio.gain.gain.value = on ? 0.032 + (state.speed / 80) * 0.05 : 0;
+  if (audio.padGain) audio.padGain.gain.value = audio.muted ? 0 : (state.mode === 'playing' ? 0.008 : 0.028);
   audio.osc.frequency.value = 52 + state.speed * 2.7 + (input.nitro && state.nitro > 0 ? 38 : 0);
 }
 
@@ -1122,20 +1239,22 @@ function resetRun() {
   for (const t of traffic) { t.active = false; t.car.visible = false; }
   for (const c of coins) { c.active = false; c.mesh.visible = false; }
   buildPlayer();
-  $('race-progress').classList.toggle('hidden', state.gameMode === 'endless');
-  $('position-pill').style.display = state.gameMode === 'endless' ? 'none' : '';
+  const solo = state.gameMode === 'endless' || state.gameMode === 'scenic';
+  $('race-progress').classList.toggle('hidden', solo);
+  $('position-pill').style.display = solo ? 'none' : '';
 }
 function startRun(gameMode) {
   initAudio();
   if (audio.ctx?.state === 'suspended') audio.ctx.resume();
   state.gameMode = gameMode;
+  setTheme(gameMode === 'scenic');
   if (gameMode === 'race') setupAIRace();
-  if (gameMode === 'endless') clearOpponents();
+  if (gameMode === 'endless' || gameMode === 'scenic') clearOpponents();
   resetRun();
   show(null);
-  if (gameMode === 'endless') {
+  if (gameMode === 'endless' || gameMode === 'scenic') {
     state.mode = 'playing';
-    toast('GO! 🏁');
+    toast(gameMode === 'scenic' ? '🌄 Slow Roads — auto-cruise on, just steer' : 'GO! 🏁');
   } else {
     state.mode = 'countdown';
     state.countdown = 3.999;
@@ -1144,6 +1263,8 @@ function startRun(gameMode) {
 }
 $('mode-endless').onclick = () => { saveName(); startRun('endless'); };
 $('mode-race').onclick = () => { saveName(); startRun('race'); };
+$('mode-scenic').onclick = () => { saveName(); startRun('scenic'); };
+addEventListener('pointerdown', () => { initAudio(); if (audio.ctx?.state === 'suspended') audio.ctx.resume(); }, { once: true });
 function togglePause() {
   if (state.mode === 'playing') { state.mode = 'paused'; show('pause'); }
   else if (state.mode === 'paused') { state.mode = 'playing'; show(null); }
@@ -1202,7 +1323,7 @@ $('pause-btn').onclick = togglePause;
 $('quit-btn').onclick = $('menu-btn').onclick = () => {
   bankRewards(0);
   if (net.kind) leaveNet();
-  state.mode = 'menu'; state.gameMode = 'endless';
+  state.mode = 'menu'; state.gameMode = 'endless'; setTheme(false);
   clearOpponents(); resetRun(); show('menu');
 };
 $('mute-btn').onclick = () => {
@@ -1276,6 +1397,8 @@ function update(dt) {
   if (input.brake) state.speed -= 32 * dt;
   state.speed = clamp(state.speed, 0, top);
   if (!input.gas && state.speed < 9 && state.gameMode === 'endless') state.speed = Math.min(state.speed + 4 * dt, 9);
+  if (state.gameMode === 'scenic' && !input.brake) // Slow Roads auto-cruise
+    state.speed = lerp(state.speed, input.gas ? Math.min(top, 44) : 25, 1 - Math.exp(-0.8 * dt));
 
   const steerTarget = (input.left ? -1 : 0) + (input.right ? 1 : 0);
   state.steer = lerp(state.steer, steerTarget, 1 - Math.exp(-9 * dt));
@@ -1287,8 +1410,10 @@ function update(dt) {
   state.shake = Math.max(0, state.shake - dt * 2.2);
 
   // player visuals
-  player.position.x = state.x;
-  player.rotation.y = -state.steer * 0.17 * clamp(state.speed / 30, 0, 1);
+  const centre = scenic ? roadCenter(state.distance) : 0;
+  player.position.x = state.x + centre;
+  player.rotation.y = -state.steer * 0.17 * clamp(state.speed / 30, 0, 1)
+    - (scenic ? Math.atan(roadSlope(state.distance)) : 0);
   player.userData.bodyG.rotation.z = state.steer * 0.055;
   player.userData.bodyG.position.y = Math.sin(state.distance * 0.9) * 0.012 * clamp(state.speed / 30, 0, 1);
   for (const w of player.userData.wheels) w.rotation.x += (player.userData.spinDir || -1) * state.speed * dt / 0.37;
@@ -1297,21 +1422,21 @@ function update(dt) {
   if (nitroOn) {
     player.userData.flames.scale.z = rand(0.85, 1.4);
     for (let i = 0; i < 3; i++) emitParticle(
-      state.x + rand(-0.6, 0.6), rand(0.2, 0.6), 2.8,
+      player.position.x + rand(-0.6, 0.6), rand(0.2, 0.6), 2.8,
       rand(-1.2, 1.2), rand(0.4, 1.6), rand(9, 16), rand(0.25, 0.55));
   }
   if ((nitroOn || (Math.abs(state.steer) > 0.72 && state.speed > 30)) && Math.random() < 0.85) {
     for (let i = 0; i < 3; i++) emitParticle(
-      state.x + (Math.random() < 0.5 ? -0.95 : 0.95), 0.14, 1.7,
+      player.position.x + (Math.random() < 0.5 ? -0.95 : 0.95), 0.14, 1.7,
       rand(-3.4, 3.4), rand(0.6, 3.2), rand(7, 15), rand(0.25, 0.6),
       Math.random() < 0.75 ? 0xffa028 : 0xffd76a);
   }
   if (Math.abs(state.steer) > 0.55 && state.speed > 26 && state.distance - lastSkidAt > 1.15) {
     lastSkidAt = state.distance;
-    stampSkid(state.x - 0.95); stampSkid(state.x + 0.95);
+    stampSkid(player.position.x - 0.95); stampSkid(player.position.x + 0.95);
   }
   if (state.speed > 42) { // speed streaks
-    emitParticle(state.x + rand(-6, 6), rand(0.3, 3.4), rand(-26, -8),
+    emitParticle(player.position.x + rand(-6, 6), rand(0.3, 3.4), rand(-26, -8),
       0, 0, state.speed * 1.15, 0.5);
   }
   player.visible = state.invulnerable <= 0 || (state.time * 10 | 0) % 2 === 0;
@@ -1345,7 +1470,7 @@ function update(dt) {
       beep(120, 0.2, 'sawtooth', 0.16);
     }
   }
-  if (state.gameMode !== 'endless') {
+  if (state.gameMode === 'race' || state.gameMode === 'online') {
     const pos = racePosition();
     if (pos !== state.position) {
       if (pos < state.position) { toast(`P${pos}! ⬆️`); beep(1040, 0.1); }
@@ -1354,8 +1479,9 @@ function update(dt) {
     if (state.distance >= RACE_LENGTH && !state.finished) { finishRace(); return; }
   }
 
-  // traffic (lighter in race modes so racers are the challenge)
+  // traffic (lighter in race modes so racers are the challenge; none in scenic)
   state.spawnTimer -= dt;
+  if (state.gameMode === 'scenic') state.spawnTimer = 1;
   if (state.spawnTimer <= 0) {
     spawnTraffic();
     const density = state.gameMode === 'endless' ? 1 : 1.9;
@@ -1412,14 +1538,14 @@ function update(dt) {
   }
 
   // camera
-  camera.position.x = lerp(camera.position.x, state.x * 0.62, 1 - Math.exp(-5 * dt));
+  camera.position.x = lerp(camera.position.x, centre + state.x * 0.62, 1 - Math.exp(-5 * dt));
   camera.position.y = 4.15 + clamp(state.speed / s.top, 0, 1) * 0.5;
   camera.position.z = 9.1;
   if (state.shake > 0) {
     camera.position.x += rand(-1, 1) * 0.22 * state.shake;
     camera.position.y += rand(-1, 1) * 0.18 * state.shake;
   }
-  camera.lookAt(state.x * 0.85, 1.0, -16);
+  camera.lookAt(centre + state.x * 0.85 + (scenic ? roadSlope(state.distance + 16) * 6 : 0), 1.0, -16);
   const targetFov = 68 + clamp(state.speed / (s.top * 1.35), 0, 1) * 14;
   if (Math.abs(camera.fov - targetFov) > 0.05) {
     camera.fov = lerp(camera.fov, targetFov, 1 - Math.exp(-3.5 * dt));
@@ -1429,7 +1555,7 @@ function update(dt) {
 
   updateScenery(state.distance);
   updateParticles(dt);
-  updateRain(dt, state.speed);
+  if (!scenic) updateRain(dt, state.speed);
   updateSkids();
   updateAudio();
 
@@ -1445,14 +1571,14 @@ function update(dt) {
     const ss = String(Math.floor(state.time % 60)).padStart(2, '0');
     const ms = String(Math.floor((state.time % 1) * 1000)).padStart(3, '0');
     $('race-timer').textContent = `${mm}:${ss}.${ms}`;
-    $('dist').textContent = state.gameMode === 'endless'
+    $('dist').textContent = (state.gameMode === 'endless' || state.gameMode === 'scenic')
       ? `${(state.distance / 1000).toFixed(1)} km`
       : `${Math.floor(clamp(state.distance / RACE_LENGTH, 0, 1) * 100)}%`;
     $('coins').textContent = state.coinCount;
     $('speed').textContent = Math.round(state.speed * 3.6);
     $('nitro-bar').style.width = `${state.nitro * 100}%`;
     $('health-bar').style.width = `${state.health}%`;
-    if (state.gameMode !== 'endless') {
+    if (state.gameMode === 'race' || state.gameMode === 'online') {
       $('position').textContent = `${state.position}/${opponents.length + 1}`;
       const pct = clamp(state.distance / RACE_LENGTH, 0, 1);
       $('race-progress-bar').style.width = `${pct * 100}%`;
@@ -1463,15 +1589,16 @@ function update(dt) {
 
 function menuScene(dt) {
   state.distance += dt * 11;
-  player.position.x = Math.sin(state.distance * 0.02) * 2.4;
-  player.rotation.y = -Math.cos(state.distance * 0.02) * 0.1;
+  const t = performance.now() / 1000;
+  player.position.x = 0;
+  player.rotation.y = Math.sin(t * 0.32) * 0.9; // showcase turntable sway
   for (const w of player.userData.wheels) w.rotation.x += (player.userData.spinDir || -1) * dt * 11 / 0.37;
-  camera.position.set(player.position.x * 0.55, 3.9, 10.2);
-  camera.lookAt(player.position.x * 0.8, 1.1, -14);
+  camera.position.set(Math.sin(t * 0.32) * 2.6, 2.7, 9.4);
+  camera.lookAt(0, 0.85, -6);
   $('speed-fx').style.opacity = 0;
   updateScenery(state.distance);
   updateParticles(dt);
-  updateRain(dt, 11);
+  if (!scenic) updateRain(dt, 11);
 }
 function countdownScene(dt) {
   state.countdown -= dt;

@@ -991,7 +991,7 @@ const picker = $('car-picker');
 CARS.forEach((car, i) => {
   const b = document.createElement('button');
   b.className = 'car-card' + (i === 0 ? ' selected' : '');
-  b.innerHTML = `<div class="car-swatch" style="background:#${car.color.toString(16).padStart(6, '0')}"></div>
+  b.innerHTML = `<div class="car-swatch" style="background:#${car.color.toString(16).padStart(6, '0')}">🏎️</div>
     <strong>${car.name}</strong><small>${car.id === 'db10' ? '<span id="db10-status">Loading 3D model…</span>' : car.blurb}<br>Top ${Math.round(car.top * 3.6)} km/h</small>`;
   b.onclick = () => {
     state.carIndex = i;
@@ -1593,8 +1593,8 @@ function menuScene(dt) {
   player.position.x = 0;
   player.rotation.y = Math.sin(t * 0.32) * 0.9; // showcase turntable sway
   for (const w of player.userData.wheels) w.rotation.x += (player.userData.spinDir || -1) * dt * 11 / 0.37;
-  camera.position.set(Math.sin(t * 0.32) * 2.6, 2.7, 9.4);
-  camera.lookAt(0, 0.85, -6);
+  camera.position.set(Math.sin(t * 0.32) * 2.6, 3.0, 10.2);
+  camera.lookAt(0, -0.9, -6); // frame car in top third, above menu panel
   $('speed-fx').style.opacity = 0;
   updateScenery(state.distance);
   updateParticles(dt);

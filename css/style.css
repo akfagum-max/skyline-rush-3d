@@ -151,3 +151,15 @@ code{background:rgba(255,255,255,.1);padding:1px 6px;border-radius:6px;font-size
   #speedo{font-size:42px}.hud-right{width:140px;bottom:auto}
   #race-progress{display:none}
 }
+
+/* --- v4: garage showcase visible above menu panel --- */
+#menu{place-items:end center;padding:10px;
+  background:linear-gradient(180deg,rgba(5,8,22,.05) 0%,rgba(5,8,22,.18) 42%,rgba(5,8,22,.78) 78%)}
+#menu .panel{max-height:66dvh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+#car-picker{grid-template-columns:repeat(4,1fr)}
+.car-swatch{height:34px;font-size:24px;display:grid;place-items:center}
+@media (max-width:560px){
+  #car-picker{grid-template-columns:repeat(2,1fr)}
+  #menu .panel{max-height:70dvh}
+  h1{font-size:34px}
+}
